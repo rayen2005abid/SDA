@@ -79,13 +79,13 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
     },
     ...options,
   });
-  
+
   const data = await response.json();
-  
+
   if (!response.ok) {
     throw new Error(data.error || 'An error occurred');
   }
-  
+
   return data;
 }
 
@@ -96,10 +96,10 @@ export const registerPatient = (data: { email: string; password: string; name: s
     body: JSON.stringify(data),
   });
 
-export const registerDoctor = (data: { 
-  email: string; 
-  password: string; 
-  name: string; 
+export const registerDoctor = (data: {
+  email: string;
+  password: string;
+  name: string;
   specialty: string;
   latitude?: number;
   longitude?: number;
@@ -131,6 +131,20 @@ export const getDoctorsWithLocation = () =>
 export const getDoctorTimeSlots = (doctorId: number) =>
   fetchApi<TimeSlot[]>(`/patients/doctors/${doctorId}/slots`);
 
+export const getDoctorAvailability = (doctorId: number) =>
+  fetchApi<TimeSlot[]>(`/doctors/${doctorId}/availability`);
+
+export const addDoctorAvailability = (doctorId: number, data: { date: string; start_time: string; end_time: string }) =>
+  fetchApi<{ message: string; timeslot: TimeSlot }>(`/doctors/${doctorId}/availability`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+
+export const deleteAvailability = (slotId: number) =>
+  fetchApi<{ message: string }>(`/doctors/availability/${slotId}`, {
+    method: 'DELETE',
+  });
+
 // Appointments
 export const bookAppointment = (data: {
   patient_id: number;
@@ -150,7 +164,7 @@ export const getDoctorAppointments = (doctorId: number) =>
   fetchApi<Appointment[]>(`/doctors/${doctorId}/appointments`);
 
 export const cancelAppointment = (appointmentId: number) =>
-  fetchApi<{ message: string }>(`/patients/appointments/${appointmentId}`, {
+  fetchApi<{ message: string }>(`/appointments/${appointmentId}`, {
     method: 'DELETE',
   });
 

@@ -14,16 +14,22 @@ import seed
 app = Flask(__name__)
 CORS(app)  # Allow frontend to connect
 
-# Initialize seed data
+# Initialize application
 def initialize_app():
-    """Initialize app with seed data"""
-    if not db.users:
+    """Initialize app with database and seed data"""
+    # Create tables if they don't exist
+    db.init_db()
+    
+    # Check if we need to seed
+    stats = db.get_stats()
+    if stats['total_users'] == 0:
         try:
-            seed.seed_doctors()
-            seed.seed_patients()
+            seed.main()
             print("✓ Seed data loaded successfully")
         except Exception as e:
             print(f"✗ Error loading seed data: {e}")
+    else:
+        print("✓ Database already initialized with data")
 
 
 # ==================== AUTHENTICATION ROUTES ====================
@@ -52,7 +58,6 @@ def register_patient():
     
     # Save to database
     db.save_user(patient)
-    db.patients[patient.id] = patient
     
     return jsonify({
         'message': 'Patient registered successfully!',
@@ -94,7 +99,6 @@ def register_doctor():
     
     # Save to database
     db.save_user(doctor)
-    db.doctors[doctor.id] = doctor
     
     return jsonify({
         'message': 'Doctor registered successfully!',
@@ -231,6 +235,7 @@ def book_appointment():
     # Save and update
     db.save_appointment(appointment)
     timeslot.book()
+    db.save_timeslot(timeslot)  # Persist availability change
     patient.book_appointment(appointment)
     doctor.appointments.append(appointment.id)
     
@@ -287,7 +292,7 @@ def get_patient_appointments(patient_id):
     return jsonify(result), 200
 
 
-@app.route('/api/patients/appointments/<int:appointment_id>', methods=['DELETE'])
+@app.route('/api/appointments/<int:appointment_id>', methods=['DELETE'])
 def cancel_appointment(appointment_id):
     """Cancel an appointment"""
     appointment = db.get_appointment_by_id(appointment_id)
@@ -304,11 +309,13 @@ def cancel_appointment(appointment_id):
     
     # Cancel appointment
     appointment.cancel()
+    db.save_appointment(appointment)
     
     # Release timeslot
     timeslot = db.get_timeslot_by_id(appointment.timeslot_id)
     if timeslot:
         timeslot.release()
+        db.save_timeslot(timeslot) # Persist availability change
     
     # Create notification for doctor (if patient cancelled)
     if doctor and patient:
@@ -405,7 +412,7 @@ def add_doctor_availability(doctor_id):
     
     # Save and add to doctor
     db.save_timeslot(timeslot)
-    doctor.add_timeslot(timeslot)
+    # in-memory update not needed as we fetch from DB
     
     return jsonify({
         'message': 'Availability added successfully!',
@@ -437,9 +444,10 @@ def delete_availability(slot_id):
         return jsonify({'error': 'Cannot delete booked timeslot'}), 400
     
     # Get doctor and remove from their list
+    # Get doctor (check existence only)
     doctor = db.get_doctor_by_id(timeslot.doctor_id)
     if doctor:
-        doctor.remove_timeslot(slot_id)
+        pass # No need to update in-memory list
     
     db.delete_timeslot(slot_id)
     
@@ -527,6 +535,7 @@ def update_doctor_location(doctor_id):
         address=data.get('address', ''),
         clinic_name=data.get('clinic_name', '')
     )
+    db.save_user(doctor)
     
     return jsonify({
         'message': 'Location updated successfully!',
@@ -548,7 +557,7 @@ def confirm_appointment(appointment_id):
         return jsonify({'error': 'Only pending appointments can be confirmed'}), 400
     
     appointment.status = 'confirmed'
-    db.appointments[appointment_id] = appointment
+    db.save_appointment(appointment)
     
     # Create notification for patient
     patient = db.get_patient_by_id(appointment.patient_id)
@@ -580,7 +589,7 @@ def complete_appointment(appointment_id):
         return jsonify({'error': 'Only confirmed or pending appointments can be marked as completed'}), 400
     
     appointment.status = 'completed'
-    db.appointments[appointment_id] = appointment
+    db.save_appointment(appointment)
     
     # Create notification for patient
     patient = db.get_patient_by_id(appointment.patient_id)
@@ -686,4 +695,4 @@ if __name__ == '__main__':
     # Initialize seed data
     initialize_app()
     
-    app.run(debug=True, port=5000)
+    app.run(debug=True, port=5000, host='0.0.0.0')

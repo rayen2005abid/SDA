@@ -28,7 +28,6 @@ def seed_doctors():
     doctor1.rating = 4.5
     doctor1.total_reviews = 28
     db.save_user(doctor1)
-    db.doctors[doctor1.id] = doctor1
     
     # Add some timeslots for doctor1
     slots = [
@@ -58,7 +57,6 @@ def seed_doctors():
     doctor2.rating = 4.8
     doctor2.total_reviews = 45
     db.save_user(doctor2)
-    db.doctors[doctor2.id] = doctor2
     
     # Add timeslots for doctor2
     slots = [
@@ -87,7 +85,6 @@ def seed_doctors():
     doctor3.rating = 4.3
     doctor3.total_reviews = 19
     db.save_user(doctor3)
-    db.doctors[doctor3.id] = doctor3
     
     # Add timeslots for doctor3
     slots = [
@@ -116,7 +113,6 @@ def seed_doctors():
     doctor4.rating = 4.6
     doctor4.total_reviews = 52
     db.save_user(doctor4)
-    db.doctors[doctor4.id] = doctor4
     
     # Add timeslots for doctor4
     slots = [
@@ -129,8 +125,9 @@ def seed_doctors():
         db.save_timeslot(slot)
         doctor4.add_timeslot(slot)
     
-    print(f"✅ Added {len(db.doctors)} doctors with locations")
-    print(f"✅ Added {len(db.timeslots)} time slots")
+    stats = db.get_stats()
+    print(f"✅ Added {stats['total_doctors']} doctors with locations")
+    print(f"✅ Added {stats['total_timeslots']} time slots")
 
 
 def seed_patients():
@@ -145,7 +142,6 @@ def seed_patients():
     patient1.date_of_birth = '1990-05-15'
     patient1.address = 'Tunis, Tunisia'
     db.save_user(patient1)
-    db.patients[patient1.id] = patient1
     
     patient2 = Patient(
         id=None,
@@ -156,9 +152,9 @@ def seed_patients():
     patient2.date_of_birth = '1985-08-22'
     patient2.address = 'Ariana, Tunisia'
     db.save_user(patient2)
-    db.patients[patient2.id] = patient2
     
-    print(f"✅ Added {len(db.patients)} patients")
+    stats = db.get_stats()
+    print(f"✅ Added {stats['total_patients']} patients")
 
 
 def main():

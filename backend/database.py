@@ -1,274 +1,446 @@
 """
 Medical Appointment System - Database Layer
-In-memory storage using Python dictionaries
-(In production, replace with PostgreSQL/MySQL)
+SQLite implementation
 """
 
-# In-memory "database" (just Python dictionaries)
-users = {}          # {user_id: User object}
-doctors = {}        # {doctor_id: Doctor object}
-patients = {}       # {patient_id: Patient object}
-timeslots = {}      # {slot_id: TimeSlot object}
-appointments = {}   # {appointment_id: Appointment object}
-reviews = {}        # {review_id: Review object}
-notifications = {}  # {notification_id: Notification object}
+import sqlite3
+import os
+from models import User, Doctor, Patient, TimeSlot, Appointment, Review, Notification
 
-# Counters for generating IDs
-next_user_id = 1
-next_timeslot_id = 1
-next_appointment_id = 1
-next_review_id = 1
-next_notification_id = 1
+DB_NAME = 'medical_system.db'
 
+def get_db_connection():
+    """Get connection to SQLite database"""
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row  # Access columns by name
+    return conn
+
+def init_db():
+    """Initialize database tables"""
+    if not os.path.exists(DB_NAME):
+        print("Creating new database...")
+    
+    conn = get_db_connection()
+    
+    # Use absolute path for schema
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    schema_path = os.path.join(base_dir, 'schema.sql')
+    
+    with open(schema_path) as f:
+        conn.executescript(f.read())
+    conn.commit()
+    conn.close()
+    print("✅ Database initialized")
+
+def reset_database():
+    """Reset database (drop and recreate tables)"""
+    if os.path.exists(DB_NAME):
+        os.remove(DB_NAME)
+    init_db()
+    print("✅ Database reset successfully")
+
+def get_stats():
+    """Get database statistics"""
+    conn = get_db_connection()
+    stats = {
+        'total_users': conn.execute('SELECT COUNT(*) FROM users').fetchone()[0],
+        'total_doctors': conn.execute('SELECT COUNT(*) FROM doctors').fetchone()[0],
+        'total_patients': conn.execute('SELECT COUNT(*) FROM patients').fetchone()[0],
+        'total_timeslots': conn.execute('SELECT COUNT(*) FROM timeslots').fetchone()[0],
+        'total_appointments': conn.execute('SELECT COUNT(*) FROM appointments').fetchone()[0],
+        'total_reviews': conn.execute('SELECT COUNT(*) FROM reviews').fetchone()[0]
+    }
+    conn.close()
+    return stats
 
 # ========== USER OPERATIONS ==========
 
 def save_user(user):
-    """Save user to 'database'"""
-    global next_user_id
-    user.id = next_user_id
-    users[user.id] = user
-    next_user_id += 1
-    return user
+    """Save user to database"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    if user.id is None:
+        # Insert new user
+        cur.execute(
+            'INSERT INTO users (email, password, name, role) VALUES (?, ?, ?, ?)',
+            (user.email, user.password, user.name, user.role)
+        )
+        user.id = cur.lastrowid
+        
+        if user.role == 'doctor':
+            cur.execute(
+                'INSERT INTO doctors (id, specialty, rating, total_reviews) VALUES (?, ?, 0, 0)',
+                (user.id, user.specialty)
+            )
+            # Update location if exists
+            if hasattr(user, 'latitude') and user.latitude:
+                cur.execute(
+                    '''UPDATE doctors SET latitude=?, longitude=?, address=?, clinic_name=? 
+                       WHERE id=?''',
+                    (user.latitude, user.longitude, user.address, user.clinic_name, user.id)
+                )
+        elif user.role == 'patient':
+            cur.execute(
+                'INSERT INTO patients (id, date_of_birth, address) VALUES (?, ?, ?)',
+                (user.id, user.date_of_birth, user.address)
+            )
+    else:
+        # Update existing user
+        cur.execute(
+            'UPDATE users SET email=?, password=?, name=?, role=? WHERE id=?',
+            (user.email, user.password, user.name, user.role, user.id)
+        )
+        
+        if user.role == 'doctor':
+            # Update doctor specifics
+            cur.execute(
+                '''UPDATE doctors SET specialty=?, rating=?, total_reviews=?, 
+                   latitude=?, longitude=?, address=?, clinic_name=? 
+                   WHERE id=?''',
+                (user.specialty, user.rating, user.total_reviews, 
+                 user.latitude, user.longitude, user.address, user.clinic_name, user.id)
+            )
+        elif user.role == 'patient':
+            cur.execute(
+                'UPDATE patients SET date_of_birth=?, address=? WHERE id=?',
+                (user.date_of_birth, user.address, user.id)
+            )
 
+    conn.commit()
+    conn.close()
+    return user
 
 def get_user_by_id(user_id):
     """Find user by ID"""
-    return users.get(user_id)
-
+    conn = get_db_connection()
+    user_row = conn.execute('SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
+    
+    if user_row is None:
+        conn.close()
+        return None
+        
+    if user_row['role'] == 'doctor':
+        doc_row = conn.execute('SELECT * FROM doctors WHERE id = ?', (user_id,)).fetchone()
+        user = Doctor(user_row['id'], user_row['email'], user_row['password'], user_row['name'], doc_row['specialty'])
+        user.rating = doc_row['rating']
+        user.total_reviews = doc_row['total_reviews']
+        user.set_location(doc_row['latitude'], doc_row['longitude'], doc_row['address'], doc_row['clinic_name'])
+    else:
+        pat_row = conn.execute('SELECT * FROM patients WHERE id = ?', (user_id,)).fetchone()
+        user = Patient(user_row['id'], user_row['email'], user_row['password'], user_row['name'])
+        user.date_of_birth = pat_row['date_of_birth']
+        user.address = pat_row['address']
+        
+    conn.close()
+    return user
 
 def get_user_by_email(email):
     """Find user by email"""
-    for user in users.values():
-        if user.email == email:
-            return user
+    conn = get_db_connection()
+    user_row = conn.execute('SELECT * FROM users WHERE email = ?', (email,)).fetchone()
+    conn.close()
+    
+    if user_row:
+        return get_user_by_id(user_row['id'])
     return None
-
 
 def get_all_users():
     """Get all users"""
-    return list(users.values())
-
+    # Simplified, mostly used for debug
+    pass
 
 # ========== DOCTOR OPERATIONS ==========
 
 def get_all_doctors():
     """Get all doctors"""
-    return list(doctors.values())
-
+    conn = get_db_connection()
+    doctor_ids = conn.execute('SELECT id FROM doctors').fetchall()
+    conn.close()
+    return [get_user_by_id(row['id']) for row in doctor_ids]
 
 def get_doctor_by_id(doctor_id):
     """Get doctor by ID"""
-    return doctors.get(doctor_id)
-
+    return get_user_by_id(doctor_id)  # Re-use generic user fetcher
 
 def get_doctors_with_location():
-    """Get doctors that have set their location (for map)"""
-    return [
-        doc for doc in doctors.values() 
-        if doc.latitude is not None and doc.longitude is not None
-    ]
-
+    """Get doctors that have set their location"""
+    doctors = get_all_doctors()
+    return [d for d in doctors if d.latitude is not None]
 
 def search_doctors(specialty=None):
     """Search doctors by specialty"""
+    conn = get_db_connection()
     if specialty:
-        return [doc for doc in doctors.values() if doc.specialty == specialty]
-    return get_all_doctors()
-
+        doctor_ids = conn.execute('SELECT id FROM doctors WHERE specialty = ?', (specialty,)).fetchall()
+    else:
+        return get_all_doctors()
+    conn.close()
+    return [get_user_by_id(row['id']) for row in doctor_ids]
 
 # ========== PATIENT OPERATIONS ==========
 
 def get_patient_by_id(patient_id):
     """Get patient by ID"""
-    return patients.get(patient_id)
-
+    return get_user_by_id(patient_id)
 
 # ========== TIMESLOT OPERATIONS ==========
 
 def save_timeslot(timeslot):
     """Save timeslot"""
-    global next_timeslot_id
-    timeslot.id = next_timeslot_id
-    timeslots[timeslot.id] = timeslot
-    next_timeslot_id += 1
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    if timeslot.id is None:
+        cur.execute(
+            'INSERT INTO timeslots (doctor_id, date, start_time, end_time, is_available) VALUES (?, ?, ?, ?, ?)',
+            (timeslot.doctor_id, timeslot.date, timeslot.start_time, timeslot.end_time, timeslot.is_available)
+        )
+        timeslot.id = cur.lastrowid
+    else:
+        cur.execute(
+            'UPDATE timeslots SET is_available = ? WHERE id = ?',
+            (timeslot.is_available, timeslot.id)
+        )
+    
+    conn.commit()
+    conn.close()
     return timeslot
-
 
 def get_timeslot_by_id(slot_id):
     """Get timeslot by ID"""
-    return timeslots.get(slot_id)
-
+    conn = get_db_connection()
+    row = conn.execute('SELECT * FROM timeslots WHERE id = ?', (slot_id,)).fetchone()
+    conn.close()
+    
+    if row:
+        lt = TimeSlot(row['id'], row['doctor_id'], row['date'], row['start_time'], row['end_time'])
+        lt.is_available = bool(row['is_available'])
+        return lt
+    return None
 
 def get_doctor_timeslots(doctor_id):
     """Get all timeslots for a doctor"""
-    return [slot for slot in timeslots.values() if slot.doctor_id == doctor_id]
-
+    conn = get_db_connection()
+    rows = conn.execute('SELECT * FROM timeslots WHERE doctor_id = ?', (doctor_id,)).fetchall()
+    conn.close()
+    
+    slots = []
+    for row in rows:
+        ts = TimeSlot(row['id'], row['doctor_id'], row['date'], row['start_time'], row['end_time'])
+        ts.is_available = bool(row['is_available'])
+        slots.append(ts)
+    return slots
 
 def get_available_slots(doctor_id):
     """Get available timeslots for a doctor"""
-    return [
-        slot for slot in timeslots.values() 
-        if slot.doctor_id == doctor_id and slot.is_available
-    ]
-
+    all_slots = get_doctor_timeslots(doctor_id)
+    return [s for s in all_slots if s.is_available]
 
 def delete_timeslot(slot_id):
     """Delete a timeslot"""
-    if slot_id in timeslots:
-        del timeslots[slot_id]
-        return True
-    return False
-
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute('DELETE FROM timeslots WHERE id = ?', (slot_id,))
+    deleted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted
 
 # ========== APPOINTMENT OPERATIONS ==========
 
 def save_appointment(appointment):
     """Save appointment"""
-    global next_appointment_id
-    appointment.id = next_appointment_id
-    appointments[appointment.id] = appointment
-    next_appointment_id += 1
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    if appointment.id is None:
+        cur.execute(
+            'INSERT INTO appointments (patient_id, doctor_id, timeslot_id, status, notes) VALUES (?, ?, ?, ?, ?)',
+            (appointment.patient_id, appointment.doctor_id, appointment.timeslot_id, appointment.status, appointment.notes)
+        )
+        appointment.id = cur.lastrowid
+        
+        # Also mark timeslot as booked
+        cur.execute('UPDATE timeslots SET is_available = 0 WHERE id = ?', (appointment.timeslot_id,))
+    else:
+        # Update status
+        cur.execute(
+            'UPDATE appointments SET status = ? WHERE id = ?',
+            (appointment.status, appointment.id)
+        )
+        
+        # If cancelled, release timeslot
+        if appointment.status == 'cancelled':
+            cur.execute('UPDATE timeslots SET is_available = 1 WHERE id = ?', (appointment.timeslot_id,))
+            
+    conn.commit()
+    conn.close()
     return appointment
-
 
 def get_appointment_by_id(appointment_id):
     """Get appointment by ID"""
-    return appointments.get(appointment_id)
-
+    conn = get_db_connection()
+    row = conn.execute('SELECT * FROM appointments WHERE id = ?', (appointment_id,)).fetchone()
+    conn.close()
+    
+    if row:
+        apt = Appointment(row['id'], row['patient_id'], row['doctor_id'], row['timeslot_id'])
+        apt.status = row['status']
+        apt.notes = row['notes']
+        return apt
+    return None
 
 def get_patient_appointments(patient_id):
     """Get all appointments for a patient"""
-    return [
-        apt for apt in appointments.values() 
-        if apt.patient_id == patient_id
-    ]
-
+    conn = get_db_connection()
+    rows = conn.execute('SELECT * FROM appointments WHERE patient_id = ?', (patient_id,)).fetchall()
+    conn.close()
+    
+    apts = []
+    for row in rows:
+        apt = Appointment(row['id'], row['patient_id'], row['doctor_id'], row['timeslot_id'])
+        apt.status = row['status']
+        apt.notes = row['notes']
+        apts.append(apt)
+    return apts
 
 def get_doctor_appointments(doctor_id):
     """Get all appointments for a doctor"""
-    return [
-        apt for apt in appointments.values() 
-        if apt.doctor_id == doctor_id
-    ]
-
+    conn = get_db_connection()
+    rows = conn.execute('SELECT * FROM appointments WHERE doctor_id = ?', (doctor_id,)).fetchall()
+    conn.close()
+    
+    apts = []
+    for row in rows:
+        apt = Appointment(row['id'], row['patient_id'], row['doctor_id'], row['timeslot_id'])
+        apt.status = row['status']
+        apt.notes = row['notes']
+        apts.append(apt)
+    return apts
 
 def get_upcoming_appointments(user_id, role):
-    """Get upcoming appointments (pending/confirmed)"""
+    """Get upcoming appointments"""
     if role == 'patient':
-        all_appointments = get_patient_appointments(user_id)
+        apts = get_patient_appointments(user_id)
     else:
-        all_appointments = get_doctor_appointments(user_id)
-    
-    return [
-        apt for apt in all_appointments 
-        if apt.status in ['pending', 'confirmed']
-    ]
-
+        apts = get_doctor_appointments(user_id)
+    return [a for a in apts if a.status in ['pending', 'confirmed']]
 
 def get_past_appointments(user_id, role):
-    """Get past appointments (completed/cancelled)"""
+    """Get past appointments"""
     if role == 'patient':
-        all_appointments = get_patient_appointments(user_id)
+        apts = get_patient_appointments(user_id)
     else:
-        all_appointments = get_doctor_appointments(user_id)
-    
-    return [
-        apt for apt in all_appointments 
-        if apt.status in ['completed', 'cancelled']
-    ]
-
+        apts = get_doctor_appointments(user_id)
+    return [a for a in apts if a.status in ['completed', 'cancelled']]
 
 # ========== REVIEW OPERATIONS ==========
 
 def save_review(review):
     """Save review"""
-    global next_review_id
-    review.id = next_review_id
-    reviews[review.id] = review
-    next_review_id += 1
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    if review.id is None:
+        cur.execute(
+            'INSERT INTO reviews (doctor_id, patient_id, appointment_id, rating, comment) VALUES (?, ?, ?, ?, ?)',
+            (review.doctor_id, review.patient_id, review.appointment_id, review.rating, review.comment)
+        )
+        review.id = cur.lastrowid
+        
+        # Update doctor stats
+        # This is a bit complex in SQL, usually better to re-calculate average
+        cur.execute('SELECT AVG(rating), COUNT(*) FROM reviews WHERE doctor_id = ?', (review.doctor_id,))
+        avg, count = cur.fetchone()
+        cur.execute('UPDATE doctors SET rating = ?, total_reviews = ? WHERE id = ?', (avg, count, review.doctor_id))
+        
+    conn.commit()
+    conn.close()
     return review
-
 
 def get_doctor_reviews(doctor_id):
     """Get all reviews for a doctor"""
-    return [
-        review for review in reviews.values() 
-        if review.doctor_id == doctor_id
-    ]
-
+    conn = get_db_connection()
+    rows = conn.execute('SELECT * FROM reviews WHERE doctor_id = ?', (doctor_id,)).fetchall()
+    conn.close()
+    
+    reviews = []
+    for row in rows:
+        reviews.append(Review(row['id'], row['doctor_id'], row['patient_id'], row['appointment_id'], row['rating'], row['comment']))
+    return reviews
 
 def has_reviewed_appointment(patient_id, appointment_id):
-    """Check if patient already reviewed an appointment"""
-    for review in reviews.values():
-        if review.patient_id == patient_id and review.appointment_id == appointment_id:
-            return True
-    return False
-
+    """Check if reviewed"""
+    conn = get_db_connection()
+    row = conn.execute(
+        'SELECT 1 FROM reviews WHERE patient_id = ? AND appointment_id = ?', 
+        (patient_id, appointment_id)
+    ).fetchone()
+    conn.close()
+    return bool(row)
 
 # ========== NOTIFICATION OPERATIONS ==========
 
 def save_notification(notification):
     """Save notification"""
-    global next_notification_id
-    notification.id = next_notification_id
-    notifications[notification.id] = notification
-    next_notification_id += 1
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    if notification.id is None:
+        cur.execute(
+            'INSERT INTO notifications (user_id, type, message, appointment_id, read) VALUES (?, ?, ?, ?, ?)',
+            (notification.user_id, notification.type, notification.message, notification.appointment_id, notification.read)
+        )
+        notification.id = cur.lastrowid
+    else:
+        # Update read status
+        cur.execute(
+            'UPDATE notifications SET read = ? WHERE id = ?',
+            (notification.read, notification.id)
+        )
+        
+    conn.commit()
+    conn.close()
     return notification
-
 
 def get_notification_by_id(notification_id):
     """Get notification by ID"""
-    return notifications.get(notification_id)
-
+    conn = get_db_connection()
+    row = conn.execute('SELECT * FROM notifications WHERE id = ?', (notification_id,)).fetchone()
+    conn.close()
+    
+    if row:
+        n = Notification(row['id'], row['user_id'], row['type'], row['message'], row['appointment_id'])
+        n.read = bool(row['read'])
+        return n
+    return None
 
 def get_user_notifications(user_id):
     """Get all notifications for a user"""
-    return [
-        notif for notif in notifications.values()
-        if notif.user_id == user_id
-    ]
-
+    conn = get_db_connection()
+    rows = conn.execute('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC', (user_id,)).fetchall()
+    conn.close()
+    
+    notifs = []
+    for row in rows:
+        n = Notification(row['id'], row['user_id'], row['type'], row['message'], row['appointment_id'])
+        n.read = bool(row['read'])
+        notifs.append(n)
+    return notifs
 
 def get_unread_notifications(user_id):
-    """Get unread notifications for a user"""
-    return [
-        notif for notif in notifications.values()
-        if notif.user_id == user_id and not notif.read
-    ]
-
-
-# ========== UTILITY FUNCTIONS ==========
-
-def reset_database():
-    """Clear all data (for testing)"""
-    global users, doctors, patients, timeslots, appointments, reviews, notifications
-    global next_user_id, next_timeslot_id, next_appointment_id, next_review_id, next_notification_id
+    """Get unread notifications"""
+    conn = get_db_connection()
+    rows = conn.execute(
+        'SELECT * FROM notifications WHERE user_id = ? AND read = 0 ORDER BY created_at DESC', 
+        (user_id,)
+    ).fetchall()
+    conn.close()
     
-    users = {}
-    doctors = {}
-    patients = {}
-    timeslots = {}
-    appointments = {}
-    reviews = {}
-    notifications = {}
-    
-    next_user_id = 1
-    next_timeslot_id = 1
-    next_appointment_id = 1
-    next_review_id = 1
-    next_notification_id = 1
-    
-    print("✅ Database reset successfully")
-
-
-def get_stats():
-    """Get database statistics"""
-    return {
-        'total_users': len(users),
-        'total_doctors': len(doctors),
-        'total_patients': len(patients),
-        'total_timeslots': len(timeslots),
-        'total_appointments': len(appointments),
-        'total_reviews': len(reviews)
-    }
+    notifs = []
+    for row in rows:
+        n = Notification(row['id'], row['user_id'], row['type'], row['message'], row['appointment_id'])
+        n.read = bool(row['read'])
+        notifs.append(n)
+    return notifs
