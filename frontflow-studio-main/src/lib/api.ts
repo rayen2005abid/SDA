@@ -50,6 +50,7 @@ export interface Appointment {
   date?: string;
   start_time?: string;
   end_time?: string;
+  is_reviewed?: boolean;
 }
 
 export interface Review {
@@ -172,6 +173,7 @@ export const cancelAppointment = (appointmentId: number) =>
 export const submitReview = (data: {
   patient_id: number;
   doctor_id: number;
+  appointment_id: number;
   rating: number;
   comment: string;
 }) =>

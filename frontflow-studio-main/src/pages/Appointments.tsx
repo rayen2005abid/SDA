@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { Navigate } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
@@ -9,14 +9,19 @@ import { Calendar, Clock, Stethoscope, Trash2, ChevronLeft, ChevronRight } from 
 import { getPatientAppointments, cancelAppointment } from "@/lib/api";
 import type { Appointment } from "@/lib/api";
 import { toast } from "sonner";
+import { ReviewDialog } from "@/components/appointments/ReviewDialog";
 
 const Appointments = () => {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCanceling, setIsCanceling] = useState<number | null>(null);
+  const [reviewDialog, setReviewDialog] = useState<{ open: boolean; appointment: Appointment | null }>({
+    open: false,
+    appointment: null
+  });
   const [view, setView] = useState<'month' | 'list'>('month');
   const [currentMonth, setCurrentMonth] = useState(new Date());
-  
+
   const userStr = localStorage.getItem("user");
   const user = userStr ? JSON.parse(userStr) : null;
 
@@ -39,6 +44,15 @@ const Appointments = () => {
     };
 
     fetchAppointments();
+  }, [user.id]);
+
+  const refreshAppointments = useCallback(async () => {
+    try {
+      const data = await getPatientAppointments(user.id);
+      setAppointments(data);
+    } catch (error) {
+      console.error("Failed to refresh appointments", error);
+    }
   }, [user.id]);
 
   const handleCancel = async (appointmentId: number) => {
@@ -93,6 +107,10 @@ const Appointments = () => {
       default:
         return "bg-gray-500";
     }
+  };
+
+  const openReviewDialog = (appointment: Appointment) => {
+    setReviewDialog({ open: true, appointment });
   };
 
   const getDaysInMonth = (date: Date) => {
@@ -218,13 +236,12 @@ const Appointments = () => {
                         return (
                           <button
                             key={day}
-                            className={`aspect-square rounded-lg border-2 p-1 text-sm transition-all relative ${
-                              isToday
-                                ? 'border-primary bg-primary/5'
-                                : dayAppointments.length > 0
+                            className={`aspect-square rounded-lg border-2 p-1 text-sm transition-all relative ${isToday
+                              ? 'border-primary bg-primary/5'
+                              : dayAppointments.length > 0
                                 ? 'border-primary/30 bg-primary/10'
                                 : 'border-border hover:border-primary/30'
-                            }`}
+                              }`}
                           >
                             <div className="font-semibold mb-1">{day}</div>
                             {dayAppointments.length > 0 && (
@@ -310,7 +327,66 @@ const Appointments = () => {
                   )}
                 </div>
               )}
+
             </div>
+
+            {/* Past Appointments Section - Visible in both views */}
+            {pastAppointments.length > 0 && (
+              <div className="lg:col-span-2 mt-8 space-y-3">
+                <h3 className="font-semibold text-lg">Past Appointments</h3>
+                {pastAppointments.map((apt) => (
+                  <Card key={apt.id} className="hover:shadow-md transition-shadow overflow-hidden bg-muted/30">
+                    <CardContent className="p-0">
+                      <div className="flex">
+                        {/* Date indicator */}
+                        <div className="bg-muted px-4 py-4 min-w-24 text-center border-r">
+                          <div className="text-2xl font-bold text-muted-foreground">
+                            {new Date(apt.date || "").getDate()}
+                          </div>
+                          <div className="text-xs text-muted-foreground uppercase">
+                            {new Date(apt.date || "").toLocaleDateString('en-US', { month: 'short' })}
+                          </div>
+                        </div>
+
+                        {/* Details */}
+                        <div className="flex-1 p-4">
+                          <div className="flex items-start justify-between mb-2">
+                            <div>
+                              <h3 className="font-semibold text-lg">{apt.doctor_name || "Doctor"}</h3>
+                              <p className="text-sm text-muted-foreground">{apt.doctor_specialty}</p>
+                            </div>
+                            <Badge variant="outline" className="capitalize">
+                              {apt.status}
+                            </Badge>
+                          </div>
+                          <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                            <div className="flex items-center gap-1">
+                              <Clock className="w-4 h-4" />
+                              {apt.start_time} - {apt.end_time}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Action button */}
+                        <div className="px-4 py-4 flex items-center">
+                          {apt.status === "completed" && !apt.is_reviewed && (
+                            <Button
+                              size="sm"
+                              onClick={() => openReviewDialog(apt)}
+                            >
+                              Rate Doctor
+                            </Button>
+                          )}
+                          {apt.status === "completed" && apt.is_reviewed && (
+                            <Badge variant="secondary">Reviewed</Badge>
+                          )}
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
 
             {/* Sidebar - Upcoming Summary */}
             <div className="space-y-6">
@@ -367,10 +443,24 @@ const Appointments = () => {
               )}
             </div>
           </div>
-        )}
-      </main>
+        )
+        }
+      </main >
       <Footer />
-    </div>
+
+      {
+        reviewDialog.appointment && (
+          <ReviewDialog
+            open={reviewDialog.open}
+            onOpenChange={(open) => setReviewDialog(prev => ({ ...prev, open }))}
+            appointmentId={reviewDialog.appointment.id}
+            doctorId={reviewDialog.appointment.doctor_id}
+            patientId={user.id}
+            onSuccess={refreshAppointments}
+          />
+        )
+      }
+    </div >
   );
 };
 
