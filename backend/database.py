@@ -111,6 +111,21 @@ def save_user(user):
     conn.close()
     return user
 
+def update_user_details(user_id, data):
+    """Admin: Update user details"""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    
+    # Update base user info
+    cur.execute(
+        'UPDATE users SET name = ?, email = ? WHERE id = ?',
+        (data['name'], data['email'], user_id)
+    )
+    
+    conn.commit()
+    conn.close()
+    return get_user_by_id(user_id)
+
 def get_user_by_id(user_id):
     """Find user by ID"""
     conn = get_db_connection()
@@ -122,15 +137,30 @@ def get_user_by_id(user_id):
         
     if user_row['role'] == 'doctor':
         doc_row = conn.execute('SELECT * FROM doctors WHERE id = ?', (user_id,)).fetchone()
+        if not doc_row:
+            print(f"Error: User {user_id} is role 'doctor' but missing from doctors table")
+            conn.close()
+            return None
+            
         user = Doctor(user_row['id'], user_row['email'], user_row['password'], user_row['name'], doc_row['specialty'])
         user.rating = doc_row['rating']
         user.total_reviews = doc_row['total_reviews']
         user.set_location(doc_row['latitude'], doc_row['longitude'], doc_row['address'], doc_row['clinic_name'])
-    else:
+        
+    elif user_row['role'] == 'patient':
         pat_row = conn.execute('SELECT * FROM patients WHERE id = ?', (user_id,)).fetchone()
+        if not pat_row:
+            print(f"Error: User {user_id} is role 'patient' but missing from patients table")
+            conn.close()
+            return None
+            
         user = Patient(user_row['id'], user_row['email'], user_row['password'], user_row['name'])
         user.date_of_birth = pat_row['date_of_birth']
         user.address = pat_row['address']
+        
+    else:
+        # Admin or other roles - return base User
+        user = User(user_row['id'], user_row['email'], user_row['password'], user_row['name'], user_row['role'])
         
     conn.close()
     return user
@@ -146,9 +176,23 @@ def get_user_by_email(email):
     return None
 
 def get_all_users():
-    """Get all users"""
-    # Simplified, mostly used for debug
-    pass
+    """Get all users for admin"""
+    conn = get_db_connection()
+    rows = conn.execute('SELECT * FROM users ORDER BY created_at DESC').fetchall()
+    conn.close()
+    
+    users = []
+    for row in rows:
+        users.append(User(row['id'], row['email'], None, row['name'], row['role']).to_dict())
+    return users
+
+def delete_user(user_id):
+    """Delete a user and cascade delete related data"""
+    conn = get_db_connection()
+    conn.execute('PRAGMA foreign_keys = ON')
+    conn.execute('DELETE FROM users WHERE id = ?', (user_id,))
+    conn.commit()
+    conn.close()
 
 # ========== DOCTOR OPERATIONS ==========
 
@@ -305,6 +349,20 @@ def get_patient_appointments(patient_id):
         apts.append(apt)
     return apts
 
+def get_all_appointments_admin():
+    """Get all appointments for admin"""
+    conn = get_db_connection()
+    rows = conn.execute('SELECT * FROM appointments ORDER BY created_at DESC').fetchall()
+    conn.close()
+    
+    appointments = []
+    for row in rows:
+        apt = Appointment(row['id'], row['patient_id'], row['doctor_id'], row['timeslot_id'])
+        apt.status = row['status']
+        apt.notes = row['notes']
+        appointments.append(apt)
+    return appointments
+
 def get_doctor_appointments(doctor_id):
     """Get all appointments for a doctor"""
     conn = get_db_connection()
@@ -369,6 +427,41 @@ def get_doctor_reviews(doctor_id):
     for row in rows:
         reviews.append(Review(row['id'], row['doctor_id'], row['patient_id'], row['appointment_id'], row['rating'], row['comment']))
     return reviews
+
+def get_all_reviews():
+    """Admin: Get all reviews"""
+    conn = get_db_connection()
+    # Join with users to get names if needed, but for now just raw reviews
+    # Better to fetch names in frontend or join here. Let's do simple fetch first.
+    rows = conn.execute('''
+        SELECT r.*, d.name as doctor_name, p.name as patient_name 
+        FROM reviews r
+        JOIN users d ON r.doctor_id = d.id
+        JOIN users p ON r.patient_id = p.id
+        ORDER BY r.created_at DESC
+    ''').fetchall()
+    conn.close()
+    
+    reviews = []
+    for row in rows:
+        r = Review(row['id'], row['doctor_id'], row['patient_id'], row['appointment_id'], row['rating'], row['comment'])
+        # Attach names dynamically for display
+        r.doctor_name = row['doctor_name']
+        r.patient_name = row['patient_name']
+        r.created_at = row['created_at']
+        reviews.append(r)
+    return reviews
+
+def delete_review(review_id):
+    """Admin: Delete a review"""
+    conn = get_db_connection()
+    
+    # Get review first to update stats later (optional but good practice)
+    # For now, just delete
+    conn.execute('DELETE FROM reviews WHERE id = ?', (review_id,))
+    
+    conn.commit()
+    conn.close()
 
 def has_reviewed_appointment(patient_id, appointment_id):
     """Check if reviewed"""

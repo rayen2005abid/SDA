@@ -3,7 +3,7 @@ Medical Appointment System - Seed Data
 Add sample data for testing
 """
 
-from models import Doctor, Patient, TimeSlot
+from models import User, Doctor, Patient, TimeSlot
 import database as db
 import auth
 
@@ -157,6 +157,19 @@ def seed_patients():
     print(f"✅ Added {stats['total_patients']} patients")
 
 
+def seed_admins():
+    """Add default admin"""
+    admin = User(
+        id=None,
+        email='admin@medibook.com',
+        password=auth.hash_password('password123'),
+        name='System Administrator',
+        role='admin'
+    )
+    db.save_user(admin)
+    print("✅ Added default admin")
+
+
 def main():
     """Run seeding"""
     print("\n🌱 Seeding database with sample data...\n")
@@ -167,6 +180,7 @@ def main():
     # Add data
     seed_doctors()
     seed_patients()
+    seed_admins()
     
     # Show stats
     print("\n📊 Database Statistics:")
@@ -176,6 +190,8 @@ def main():
     
     print("\n✅ Seeding completed successfully!")
     print("\n🔑 Test Credentials:")
+    print("   Admin:")
+    print("     - admin@medibook.com / password123")
     print("   Doctors:")
     print("     - dr.ahmed@clinic.com / password123")
     print("     - dr.fatima@hospital.com / password123")

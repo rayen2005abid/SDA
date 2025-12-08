@@ -8,7 +8,7 @@ interface User {
   id: number;
   email: string;
   name: string;
-  role: 'patient' | 'doctor';
+  role: 'patient' | 'doctor' | 'admin';
 }
 
 export function Header() {
@@ -49,7 +49,9 @@ export function Header() {
         setUser(userData);
         setAuthDialogOpen(false);
         // Redirect based on user role
-        if (userData.role === 'doctor') {
+        if (userData.role === 'admin') {
+          navigate('/admin');
+        } else if (userData.role === 'doctor') {
           navigate('/dashboard');
         } else {
           navigate('/doctors');
@@ -123,6 +125,14 @@ export function Header() {
                       className="text-sm text-muted-foreground hover:text-foreground transition-colors"
                     >
                       My Dashboard
+                    </Link>
+                  )}
+                  {user.role === "admin" && (
+                    <Link
+                      to="/admin"
+                      className="text-sm text-foreground font-medium hover:text-primary transition-colors"
+                    >
+                      Admin Panel
                     </Link>
                   )}
                   <span className="text-sm text-muted-foreground">

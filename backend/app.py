@@ -3,16 +3,46 @@ Medical Appointment System - Main Flask Application
 All API routes for the system
 """
 
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from models import Patient, Doctor, TimeSlot, Appointment, Review, Notification
 import database as db
 import auth
 from datetime import datetime
 import seed
+import os
+import traceback
 
-app = Flask(__name__)
-CORS(app)  # Allow frontend to connect
+# Serve the 'dist' folder from the frontend build
+frontend_dist = os.path.abspath(os.path.join(os.path.dirname(__file__), '../frontflow-studio-main/dist'))
+app = Flask(__name__, static_folder=frontend_dist, static_url_path='/')
+CORS(app)  # Enable CORS for all routes
+
+# Global error handler to ensure JSON responses
+@app.errorhandler(Exception)
+def handle_exception(e):
+    # Pass through HTTP errors
+    if hasattr(e, 'code'):
+        return jsonify({'error': str(e)}), e.code
+    
+    # Log the full traceback for debugging
+    print(traceback.format_exc())
+    
+    # Return JSON 500
+    return jsonify({'error': 'Internal server error', 'details': str(e)}), 500
+
+# Standardize serving index.html for SPA
+@app.route('/', defaults={'path': ''})
+@app.route('/<path:path>')
+def serve(path):
+    if path != "" and os.path.exists(os.path.join(app.static_folder, path)):
+        return send_from_directory(app.static_folder, path)
+    
+    # Don't interfere with API routes (they are matched first by Flask usually, but strict checking helps)
+    if path.startswith('api/'):
+        return jsonify({'error': 'Not found'}), 404
+        
+    return send_from_directory(app.static_folder, 'index.html')
 
 # Initialize application
 def initialize_app():
@@ -128,6 +158,29 @@ def login():
 
 
 # ==================== PATIENT ROUTES ====================
+
+@app.route('/api/admin/login', methods=['POST'])
+def login_admin():
+    """Dedicated Admin Login"""
+    data = request.json
+    
+    # Validate input
+    if 'email' not in data or 'password' not in data:
+        return jsonify({'error': 'Email and password required'}), 400
+    
+    # Find user
+    user = db.get_user_by_email(data['email'])
+    
+    if user and auth.check_password(data['password'], user.password):
+        if user.role != 'admin':
+            return jsonify({'error': 'Access denied: Admin privileges required'}), 403
+            
+        return jsonify({
+            'message': 'Admin login successful!',
+            'user': user.to_dict()
+        }), 200
+    
+    return jsonify({'error': 'Invalid admin credentials'}), 401
 
 @app.route('/api/patients/doctors', methods=['GET'])
 def get_doctors_list():
@@ -286,6 +339,9 @@ def get_patient_appointments(patient_id):
             apt_data['date'] = timeslot.date
             apt_data['start_time'] = timeslot.start_time
             apt_data['end_time'] = timeslot.end_time
+            
+        # Check if already reviewed
+        apt_data['is_reviewed'] = db.has_reviewed_appointment(patient_id, apt.id)
         
         result.append(apt_data)
     
@@ -647,6 +703,57 @@ def mark_notification_read(notification_id):
     }), 200
 
 
+# ==================== ADMIN ROUTES ====================
+
+@app.route('/api/admin/stats', methods=['GET'])
+def get_admin_stats():
+    """Get system statistics"""
+    return jsonify(db.get_stats()), 200
+
+@app.route('/api/admin/users', methods=['GET'])
+def get_all_users():
+    """Get all users"""
+    return jsonify(db.get_all_users()), 200
+
+@app.route('/api/admin/users/<int:user_id>', methods=['DELETE'])
+def delete_user(user_id):
+    """Delete a user"""
+    db.delete_user(user_id)
+    return jsonify({'message': 'User deleted successfully'}), 200
+
+@app.route('/api/admin/appointments', methods=['GET'])
+def get_all_appointments_admin():
+    """Get all appointments"""
+    appointments = db.get_all_appointments_admin()
+    
+    result = []
+    for apt in appointments:
+        apt_data = apt.to_dict()
+        # Enrich info
+        patient = db.get_patient_by_id(apt.patient_id)
+        doctor = db.get_doctor_by_id(apt.doctor_id)
+        timeslot = db.get_timeslot_by_id(apt.timeslot_id)
+        
+        if patient: apt_data['patient_name'] = patient.name
+        if doctor: apt_data['doctor_name'] = doctor.name
+        if timeslot:
+            apt_data['date'] = timeslot.date
+            apt_data['start_time'] = timeslot.start_time
+        
+        result.append(apt_data)
+        
+    return jsonify(result), 200
+
+@app.route('/api/admin/appointments/<int:appointment_id>', methods=['DELETE'])
+def delete_appointment_admin(appointment_id):
+    """Delete/Cancel an appointment"""
+    # Reuse cancel logic but maybe force delete?
+    # For now let's just use the existing cancel if status is not cancelled
+    # Or force delete from DB?
+    # Let's use cancel logic to be safe and keep records
+    return cancel_appointment(appointment_id)
+
+
 # ==================== UTILITY ROUTES ====================
 
 @app.route('/api/health', methods=['GET'])
@@ -664,6 +771,47 @@ def reset_database():
     """Reset database (for testing only!)"""
     db.reset_database()
     return jsonify({'message': 'Database reset successfully'}), 200
+
+@app.route('/api/admin/reviews', methods=['GET'])
+def get_all_reviews():
+    """Admin: Get all reviews"""
+    reviews = db.get_all_reviews()
+    
+    # Serialize reviews
+    reviews_list = []
+    for r in reviews:
+        # Manually construct dict since Review might not have all fields in to_dict
+        r_dict = {
+            'id': r.id,
+            'doctor_id': r.doctor_id,
+            'patient_id': r.patient_id,
+            'rating': r.rating,
+            'comment': r.comment,
+            'created_at': r.created_at,
+            'doctor_name': getattr(r, 'doctor_name', 'Unknown'),
+            'patient_name': getattr(r, 'patient_name', 'Unknown')
+        }
+        reviews_list.append(r_dict)
+        
+    return jsonify(reviews_list)
+
+@app.route('/api/admin/reviews/<int:review_id>', methods=['DELETE'])
+def delete_review(review_id):
+    """Admin: Delete a review"""
+    db.delete_review(review_id)
+    return jsonify({'message': 'Review deleted successfully'})
+
+@app.route('/api/admin/users/<int:user_id>', methods=['PUT'])
+def update_user(user_id):
+    """Admin: Update user details"""
+    data = request.json
+    
+    # helper validation
+    if 'name' not in data or 'email' not in data:
+        return jsonify({'error': 'Name and email are required'}), 400
+        
+    updated_user = db.update_user_details(user_id, data)
+    return jsonify({'message': 'User updated successfully', 'user': updated_user.to_dict()})
 
 
 # ==================== ERROR HANDLERS ====================

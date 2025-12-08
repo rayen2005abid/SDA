@@ -17,7 +17,7 @@ export function Footer() {
               </span>
             </Link>
             <p className="text-muted-foreground text-sm max-w-sm">
-              Your trusted platform for finding and booking appointments with 
+              Your trusted platform for finding and booking appointments with
               healthcare professionals. Quality care, just a click away.
             </p>
           </div>
@@ -73,6 +73,9 @@ export function Footer() {
             </Link>
             <Link to="/terms" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
               Terms of Service
+            </Link>
+            <Link to="/admin/login" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
+              Admin Access
             </Link>
           </div>
         </div>

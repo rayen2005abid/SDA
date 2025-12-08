@@ -3,7 +3,7 @@
  * Connects to Flask backend
  */
 
-const API_BASE_URL = 'http://localhost:5000/api';
+const API_BASE_URL = '/api';
 
 // Types based on backend models
 export interface User {
@@ -81,13 +81,21 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
     ...options,
   });
 
-  const data = await response.json();
+  const text = await response.text();
+  let data: any;
 
-  if (!response.ok) {
-    throw new Error(data.error || 'An error occurred');
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch (err) {
+    console.error('Failed to parse JSON response:', text);
+    throw new Error(`Server returned non-JSON response: ${response.status} ${response.statusText}`);
   }
 
-  return data;
+  if (!response.ok) {
+    throw new Error(data.error || `API Error: ${response.status} ${response.statusText}`);
+  }
+
+  return data as T;
 }
 
 // Auth
@@ -212,3 +220,61 @@ export const SPECIALTIES = [
   'Psychiatry',
   'General Medicine',
 ];
+
+// Admin types
+export interface AdminStats {
+  total_users: number;
+  total_doctors: number;
+  total_patients: number;
+  total_timeslots: number;
+  total_appointments: number;
+  total_reviews: number;
+}
+
+export interface AdminUser {
+  id: number;
+  email: string;
+  name: string;
+  role: 'patient' | 'doctor' | 'admin';
+}
+
+// Admin API
+export const getAdminStats = () => fetchApi<AdminStats>('/admin/stats');
+
+export const getAllUsers = () => fetchApi<AdminUser[]>('/admin/users');
+
+export const deleteUser = (userId: number) =>
+  fetchApi<{ message: string }>(`/admin/users/${userId}`, { method: 'DELETE' });
+
+export const getAllAppointments = () => fetchApi<Appointment[]>('/admin/appointments');
+
+export async function deleteAppointmentAdmin(id: number): Promise<void> {
+  return fetchApi<void>(`/admin/appointments/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+// Admin Review Management
+export async function getAllReviews(): Promise<Review[]> {
+  return fetchApi<Review[]>('/admin/reviews');
+}
+
+export async function deleteReviewAdmin(id: number): Promise<void> {
+  return fetchApi<void>(`/admin/reviews/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+// Admin User Management
+export async function updateUserAdmin(id: number, data: { name: string; email: string }): Promise<User> {
+  const response = await fetchApi<{ message: string; user: User }>(`/admin/users/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+  return response.user;
+}
+export const loginAdmin = (data: { email: string; password: string }) =>
+  fetchApi<{ message: string; user: AdminUser }>('/admin/login', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
