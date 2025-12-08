@@ -4,9 +4,12 @@ import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { DoctorCard } from "@/components/doctors/DoctorCard";
 import { DoctorFilters } from "@/components/doctors/DoctorFilters";
+import DoctorsMap from "@/components/DoctorsMap";
 import { getDoctors } from "@/lib/api";
 import type { Doctor } from "@/lib/api";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { LayoutList, Map as MapIcon } from "lucide-react";
 
 const Doctors = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -16,6 +19,18 @@ const Doctors = () => {
   );
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [view, setView] = useState<'list' | 'map'>(
+    (searchParams.get("view") as 'list' | 'map') || 'list'
+  );
+
+  // Update URL when view changes
+  useEffect(() => {
+    setSearchParams(prev => {
+      const newParams = new URLSearchParams(prev);
+      newParams.set('view', view);
+      return newParams;
+    });
+  }, [view, setSearchParams]);
 
   // Fetch doctors from API
   useEffect(() => {
@@ -76,15 +91,37 @@ const Doctors = () => {
             </p>
           </div>
 
-          {/* Filters */}
-          <div className="mb-8">
-            <DoctorFilters
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              specialty={specialty}
-              onSpecialtyChange={handleSpecialtyChange}
-              onClear={handleClear}
-            />
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+            {/* Filters */}
+            <div className="flex-1">
+              <DoctorFilters
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                specialty={specialty}
+                onSpecialtyChange={handleSpecialtyChange}
+                onClear={handleClear}
+              />
+            </div>
+
+            {/* View Toggle */}
+            <div className="flex gap-2">
+              <Button
+                variant={view === 'list' ? 'default' : 'outline'}
+                size="icon"
+                onClick={() => setView('list')}
+                title="List View"
+              >
+                <LayoutList className="w-4 h-4" />
+              </Button>
+              <Button
+                variant={view === 'map' ? 'default' : 'outline'}
+                size="icon"
+                onClick={() => setView('map')}
+                title="Map View"
+              >
+                <MapIcon className="w-4 h-4" />
+              </Button>
+            </div>
           </div>
 
           {/* Loading State */}
@@ -105,31 +142,36 @@ const Doctors = () => {
                 </p>
               </div>
 
-              {/* Doctors Grid */}
-              {filteredDoctors.length > 0 ? (
-                <div className="grid md:grid-cols-2 gap-6">
-                  {filteredDoctors.map((doctor, index) => (
-                    <div
-                      key={doctor.id}
-                      className="animate-fade-in opacity-0"
-                      style={{ animationDelay: `${index * 100}ms` }}
+              {view === 'list' ? (
+                /* Doctors Grid */
+                filteredDoctors.length > 0 ? (
+                  <div className="grid md:grid-cols-2 gap-6">
+                    {filteredDoctors.map((doctor, index) => (
+                      <div
+                        key={doctor.id}
+                        className="animate-fade-in opacity-0"
+                        style={{ animationDelay: `${index * 100}ms` }}
+                      >
+                        <DoctorCard doctor={doctor} />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-16">
+                    <p className="text-lg text-muted-foreground mb-4">
+                      No doctors found matching your criteria
+                    </p>
+                    <button
+                      onClick={handleClear}
+                      className="text-primary hover:underline"
                     >
-                      <DoctorCard doctor={doctor} />
-                    </div>
-                  ))}
-                </div>
+                      Clear filters
+                    </button>
+                  </div>
+                )
               ) : (
-                <div className="text-center py-16">
-                  <p className="text-lg text-muted-foreground mb-4">
-                    No doctors found matching your criteria
-                  </p>
-                  <button
-                    onClick={handleClear}
-                    className="text-primary hover:underline"
-                  >
-                    Clear filters
-                  </button>
-                </div>
+                /* Map View */
+                <DoctorsMap doctors={filteredDoctors} />
               )}
             </>
           )}
