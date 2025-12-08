@@ -17,7 +17,8 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SPECIALTIES, login, registerPatient, registerDoctor } from "@/lib/api";
-import { User, Stethoscope, Mail, Lock, UserPlus } from "lucide-react";
+import { User, Stethoscope, Mail, Lock, UserPlus, MapPin } from "lucide-react";
+import { LocationPicker } from "./LocationPicker";
 import { toast } from "sonner";
 
 interface AuthDialogProps {
@@ -42,17 +43,19 @@ export function AuthDialog({
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [specialty, setSpecialty] = useState("");
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!email || !password) {
       toast.error("Please enter email and password");
       return;
     }
-    
+
     setIsLoading(true);
-    
+
     try {
       const response = await login({ email, password });
       toast.success("Login successful! Welcome back.");
@@ -72,35 +75,44 @@ export function AuthDialog({
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!name || !email || !password) {
       toast.error("Please fill in all required fields");
       return;
     }
-    
+
     if (userType === "doctor" && !specialty) {
       toast.error("Please select a specialty");
       return;
     }
-    
+
     setIsLoading(true);
-    
+
     try {
       if (userType === "patient") {
         const response = await registerPatient({ name, email, password });
         toast.success("Account created successfully! Welcome to MediBook.");
         localStorage.setItem('user', JSON.stringify(response.user));
       } else {
-        const response = await registerDoctor({ name, email, password, specialty });
+        const response = await registerDoctor({
+          name,
+          email,
+          password,
+          specialty,
+          latitude: latitude || undefined,
+          longitude: longitude || undefined
+        });
         toast.success("Account created successfully! Welcome to MediBook.");
         localStorage.setItem('user', JSON.stringify(response.user));
       }
-      
+
       // Reset form
       setEmail("");
       setPassword("");
       setName("");
       setSpecialty("");
+      setLatitude(null);
+      setLongitude(null);
       setMode("login");
       onOpenChange(false);
       // Call success callback to trigger redirect
@@ -114,7 +126,7 @@ export function AuthDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-center text-2xl font-semibold">
             {mode === "login" ? "Welcome Back" : "Join MediBook"}
@@ -176,11 +188,10 @@ export function AuthDialog({
                 <button
                   type="button"
                   onClick={() => setUserType("patient")}
-                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-md text-sm font-medium transition-all ${
-                    userType === "patient"
-                      ? "bg-background shadow-soft text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
+                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-md text-sm font-medium transition-all ${userType === "patient"
+                    ? "bg-background shadow-soft text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                    }`}
                 >
                   <User className="w-4 h-4" />
                   Patient
@@ -188,11 +199,10 @@ export function AuthDialog({
                 <button
                   type="button"
                   onClick={() => setUserType("doctor")}
-                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-md text-sm font-medium transition-all ${
-                    userType === "doctor"
-                      ? "bg-background shadow-soft text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
+                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-md text-sm font-medium transition-all ${userType === "doctor"
+                    ? "bg-background shadow-soft text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                    }`}
                 >
                   <Stethoscope className="w-4 h-4" />
                   Doctor
@@ -248,20 +258,37 @@ export function AuthDialog({
               </div>
 
               {userType === "doctor" && (
-                <div className="space-y-2">
-                  <Label>Specialty</Label>
-                  <Select value={specialty} onValueChange={setSpecialty}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select your specialty" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {SPECIALTIES.map((spec) => (
-                        <SelectItem key={spec} value={spec}>
-                          {spec}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label>Specialty</Label>
+                    <Select value={specialty} onValueChange={setSpecialty}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select your specialty" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SPECIALTIES.map((spec) => (
+                          <SelectItem key={spec} value={spec}>
+                            {spec}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <LocationPicker
+                    onLocationSelect={(lat, lng) => {
+                      setLatitude(lat);
+                      setLongitude(lng);
+                    }}
+                  />
+                  {latitude && longitude && (
+                    <div className="p-2 bg-muted/50 rounded text-xs text-muted-foreground flex items-center gap-2">
+                      <MapPin className="w-3 h-3" />
+                      <span className="truncate">
+                        Location selected: {latitude.toFixed(4)}, {longitude.toFixed(4)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 
