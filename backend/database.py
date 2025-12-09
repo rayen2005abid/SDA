@@ -7,7 +7,8 @@ import sqlite3
 import os
 from models import User, Doctor, Patient, TimeSlot, Appointment, Review, Notification
 
-DB_NAME = 'medical_system.db'
+# Use environment variable for database path, with fallback
+DB_NAME = os.environ.get('DATABASE_PATH', 'medical_system.db')
 
 def get_db_connection():
     """Get connection to SQLite database"""
@@ -17,8 +18,14 @@ def get_db_connection():
 
 def init_db():
     """Initialize database tables"""
+    # Ensure the directory exists
+    db_dir = os.path.dirname(DB_NAME)
+    if db_dir and not os.path.exists(db_dir):
+        os.makedirs(db_dir, exist_ok=True)
+        print(f"✅ Created directory: {db_dir}")
+    
     if not os.path.exists(DB_NAME):
-        print("Creating new database...")
+        print(f"Creating new database at: {DB_NAME}")
     
     conn = get_db_connection()
     
@@ -30,7 +37,7 @@ def init_db():
         conn.executescript(f.read())
     conn.commit()
     conn.close()
-    print("✅ Database initialized")
+    print(f"✅ Database initialized at: {DB_NAME}")
 
 def reset_database():
     """Reset database (drop and recreate tables)"""
