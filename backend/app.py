@@ -907,7 +907,16 @@ def update_user(user_id):
 def get_all_community_questions():
     """Get all community questions"""
     questions = db.get_all_questions()
-    return jsonify([q.to_dict() for q in questions]), 200
+    
+    # Enrich with answers (needed for admin dashboard)
+    result = []
+    for q in questions:
+        q_data = q.to_dict()
+        answers = db.get_question_answers(q.id)
+        q_data['answers'] = [a.to_dict() for a in answers]
+        result.append(q_data)
+        
+    return jsonify(result), 200
 
 
 @app.route('/api/community/questions', methods=['POST'])
