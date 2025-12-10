@@ -1,0 +1,9 @@
+# Docker
+.env
+docker-compose.override.yml
+
+# Data
+data/
+*.db
+*.sqlite
+*.sqlite3
