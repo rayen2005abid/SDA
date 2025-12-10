@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  # Backend Flask API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: medical-backend
+    ports:
+      - "5000:5000"
+    volumes:
+      # Persist database
+      - ./data:/app/data
+      # Mount source code for development (comment out for production)
+      - ./backend:/app
+    environment:
+      - FLASK_APP=app.py
+      - FLASK_ENV=${FLASK_ENV:-production}
+      - DATABASE_PATH=/app/data/medical_system.db
+      - PYTHONUNBUFFERED=1
+    networks:
+      - medical-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:5000/api/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # Frontend React App
+  frontend:
+    build:
+      context: ./frontflow-studio-main
+      dockerfile: Dockerfile
+    container_name: medical-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - medical-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:80/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+networks:
+  medical-network:
+    driver: bridge
+
+volumes:
+  data:
+    driver: local

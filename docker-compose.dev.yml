@@ -1,0 +1,49 @@
+# Development docker-compose with hot-reload
+version: '3.8'
+
+services:
+  # Backend Flask API (Development Mode)
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: medical-backend-dev
+    ports:
+      - "5000:5000"
+    volumes:
+      # Mount source code for hot-reload
+      - ./backend:/app
+      # Persist database
+      - ./data:/app/data
+    environment:
+      - FLASK_APP=app.py
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
+      - DATABASE_PATH=/app/data/medical_system.db
+      - PYTHONUNBUFFERED=1
+    networks:
+      - medical-network
+    command: python -m flask run --host=0.0.0.0 --port=5000 --reload
+
+  # Frontend React App (Development Mode)
+  frontend:
+    build:
+      context: ./frontflow-studio-main
+      dockerfile: Dockerfile
+      target: build
+    container_name: medical-frontend-dev
+    ports:
+      - "5173:5173"
+    volumes:
+      # Mount source code for hot-reload
+      - ./frontflow-studio-main:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - medical-network
+    command: npm run dev -- --host 0.0.0.0
+
+networks:
+  medical-network:
+    driver: bridge
