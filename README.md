@@ -138,8 +138,8 @@ If you prefer to run without Docker or for local development:
 
 After running the system for the first time (if seeded):
 
-- **Admin Email**: `admin@medical.com`
-- **Password**: `admin123`
+- **Admin Email**: `admin@medibook.com`
+- **Password**: `password123`
 
 ---
 
